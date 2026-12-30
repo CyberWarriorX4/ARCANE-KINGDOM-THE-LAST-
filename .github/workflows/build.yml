@@ -1,0 +1,77 @@
+name: Build Arcane Kingdom (APK, AAB, EXE)
+on: { workflow_dispatch: {} }
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make offline single-file game and fix native config
+        run: |
+          python3 - <<'PY'
+          import base64, json, pathlib, re, shutil
+          game = pathlib.Path("game-web"); native = pathlib.Path("native")
+          shutil.copytree(game / "original_source/src/native", native)
+          html = (game / "index.html").read_text(encoding="utf-8")
+          types = {".webp": "image/webp", ".png": "image/png"}
+          for f in sorted((game / "assets").rglob("*")):
+              rel = f.relative_to(game).as_posix()
+              if f.suffix in types and rel in html:
+                  html = html.replace(rel, f"data:{types[f.suffix]};base64," + base64.b64encode(f.read_bytes()).decode())
+          html = re.sub(r'<link[^>]+fonts\.googleapis[^>]*>', '', html)
+          (native / "desktop/web").mkdir()
+          (native / "desktop/web/index.html").write_text(html, encoding="utf-8")
+          p = native / "desktop/package.json"; d = json.loads(p.read_text())
+          for k in ("win", "linux", "mac"): d["build"].pop(k, None)
+          p.write_text(json.dumps(d, indent=2))
+          m = native / "android/app/src/main/AndroidManifest.xml"
+          m.write_text(m.read_text().replace(' android:icon="@mipmap/knight"', ''))
+          g = native / "android/app/build.gradle"
+          g.write_text(g.read_text().replace("compileSdk 35", "compileSdk 36").replace("targetSdk 35", "targetSdk 36"))
+          PY
+      - uses: actions/upload-artifact@v4
+        with: { name: native, path: native }
+
+  android:
+    needs: prepare
+    runs-on: ubuntu-latest
+    env:
+      KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+      KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: native, path: native }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.11.1" }
+      - run: gradle assembleDebug bundleRelease
+        working-directory: native/android
+      - name: Sign AAB
+        if: env.KEYSTORE_BASE64 != ''
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 -d > upload.jks
+          jarsigner -keystore upload.jks -storepass "$KEYSTORE_PASSWORD" native/android/app/build/outputs/bundle/release/app-release.aab upload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apk-aab
+          path: |
+            native/android/app/build/outputs/apk/debug/*.apk
+            native/android/app/build/outputs/bundle/release/*.aab
+
+  windows:
+    needs: prepare
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: native, path: native }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install
+        working-directory: native/desktop
+      - run: npx electron-builder --win portable dir --publish never
+        working-directory: native/desktop
+      - uses: actions/upload-artifact@v4
+        with: { name: windows-portable-exe, path: "native/desktop/dist/*.exe" }
+      - uses: actions/upload-artifact@v4
+        with: { name: windows-steam-folder, path: native/desktop/dist/win-unpacked }
