@@ -1,0 +1,20 @@
+plugins { id 'com.android.application' version '8.9.2' }
+android {
+    namespace 'game.arcane.kingdom'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'game.arcane.kingdom'
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName '1.0'
+    }
+    sourceSets.main.assets.srcDir '../../desktop/web'
+}
+dependencies { implementation 'androidx.webkit:webkit:1.12.1' }
+tasks.register('requireOfflineGame') {
+    doLast {
+        if (!file('../../desktop/web/index.html').isFile()) throw new GradleException('Offline game export missing')
+    }
+}
+tasks.named('preBuild').configure { dependsOn 'requireOfflineGame' }

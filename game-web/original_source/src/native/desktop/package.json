@@ -1,0 +1,33 @@
+{
+  "name": "arcane-kingdom",
+  "version": "1.0.0",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "package": "electron-builder --dir"
+  },
+  "devDependencies": {
+    "electron": "^40.0.0",
+    "electron-builder": "^26.0.0"
+  },
+  "build": {
+    "appId": "game.arcane.kingdom",
+    "productName": "Arcane Kingdom",
+    "files": [
+      "main.cjs",
+      "web/index.html",
+      "icon.png"
+    ],
+    "beforePack": "./check.cjs",
+    "win": {
+      "icon": "icon.ico"
+    },
+    "linux": {
+      "icon": "icon.png"
+    },
+    "mac": {
+      "icon": "icon.icns"
+    }
+  }
+}
